@@ -1,0 +1,107 @@
+replicaCount: 2
+
+image:
+  repository: cicd-visualizer
+  tag: local
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 3000
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: cicd.localtest.me
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  runAsGroup: 1001
+  fsGroup: 1001
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  runAsNonRoot: true
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+networkPolicy:
+  enabled: true
+  ingressNamespace: ingress-nginx
+  dnsNamespace: kube-system
+
+cacheTtlSeconds: 30
+
+secrets:
+  create: false
+  existingName: cicd-visualizer-secrets
+  databaseUrlKey: DATABASE_URL
+  githubTokenKey: GITHUB_TOKEN
+  data:
+    databaseUrl: ""
+    githubToken: ""
+    postgresPassword: ""
+    password: ""
+  keyVault:
+    enabled: false
+    vaultName: ""
+    tenantId: ""
+    clientId: ""
+    objects:
+      databaseUrl: database-url
+      githubToken: github-token
+      postgresPassword: postgres-password
+      password: password
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+postgresql:
+  enabled: true
+  auth:
+    username: app
+    database: app
+    existingSecret: cicd-visualizer-secrets
+    secretKeys:
+      adminPasswordKey: postgres-password
+      userPasswordKey: password
+  primary:
+    initdb:
+      scriptsConfigMap: cicd-visualizer-postgresql-init
+    persistence:
+      enabled: true
+    networkPolicy:
+      enabled: true
+      allowExternal: false
+      extraIngress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: cicd-visualizer
+          ports:
+            - protocol: TCP
+              port: 5432

@@ -1,0 +1,42 @@
+replicaCount: 1
+
+image:
+  repository: ai-knowledge-copilot
+  tag: local
+  pullPolicy: IfNotPresent
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: copilot.localtest.me
+      paths:
+        - path: /
+          pathType: Prefix
+
+app:
+  llmProvider: fake
+  embeddingsProvider: fake
+  vectorStore: local
+  localIndexPath: data/index.json
+
+secrets:
+  create: true
+  existingName: copilot-secrets-local
+  apiKeyConfigured: true
+  data:
+    azureOpenAIEndpoint: ""
+    azureOpenAIKey: ""
+    azureOpenAIChatDeployment: ""
+    azureOpenAIEmbeddingsDeployment: ""
+    azureSearchEndpoint: ""
+    azureSearchKey: ""
+    contentSafetyEndpoint: ""
+    contentSafetyKey: ""
+    apiKey: local-kind-demo-key
+
+podDisruptionBudget:
+  enabled: false
+
+keda:
+  enabled: false

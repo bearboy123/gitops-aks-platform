@@ -1,0 +1,28 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: cicd-visualizer
+  description: CI/CD pipeline visualizer (Next.js) deployed by the cicd-visualizer chart
+  annotations:
+    github.com/project-slug: bearboy123/cicd-pipeline-visualizer
+    backstage.io/kubernetes-label-selector: app.kubernetes.io/name=cicd-visualizer
+  tags:
+    - nextjs
+    - kubernetes
+spec:
+  type: service
+  lifecycle: experimental
+  owner: group:default/platform-team
+  system: gitops-aks-platform
+  dependsOn:
+    - resource:default/cicd-visualizer-postgresql
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: cicd-visualizer-postgresql
+  description: PostgreSQL dependency of the cicd-visualizer chart (Bitnami subchart, enabled for dev and prod through the shared values.yaml)
+spec:
+  type: database
+  owner: group:default/platform-team
+  system: gitops-aks-platform

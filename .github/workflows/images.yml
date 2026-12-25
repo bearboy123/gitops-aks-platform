@@ -1,0 +1,245 @@
+name: Container images
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/images.yml
+      - charts/**
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/images.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: cicd-visualizer
+            image: cicd-visualizer
+            source_dir: apps/cicd-visualizer
+          - app: copilot
+            image: ai-knowledge-copilot
+            source_dir: apps/copilot
+    steps:
+      - name: Check out platform repository
+        uses: actions/checkout@v4
+
+      - name: Check visualizer repository variable
+        if: matrix.app == 'cicd-visualizer'
+        env:
+          SOURCE_REPOSITORY: ${{ vars.CICD_VISUALIZER_REPOSITORY }}
+        run: test -n "$SOURCE_REPOSITORY"
+
+      - name: Check Copilot repository variable
+        if: matrix.app == 'copilot'
+        env:
+          SOURCE_REPOSITORY: ${{ vars.COPILOT_REPOSITORY }}
+        run: test -n "$SOURCE_REPOSITORY"
+
+      - name: Check out visualizer source
+        if: matrix.app == 'cicd-visualizer'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.CICD_VISUALIZER_REPOSITORY }}
+          ref: main
+          path: apps/cicd-visualizer
+
+      - name: Check out Copilot source
+        if: matrix.app == 'copilot'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.COPILOT_REPOSITORY }}
+          ref: main
+          path: apps/copilot
+
+      - name: Build image for scanning
+        env:
+          IMAGE: ${{ matrix.image }}
+          SOURCE_DIR: ${{ matrix.source_dir }}
+        run: docker build --file "$SOURCE_DIR/Dockerfile" --tag "$IMAGE:scan" "$SOURCE_DIR"
+
+      - name: Scan image with Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ matrix.image }}:scan
+          format: table
+          exit-code: '1'
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+
+      - name: Record scanned source revision
+        id: source
+        env:
+          SOURCE_DIR: ${{ matrix.source_dir }}
+          APP: ${{ matrix.app }}
+        run: |
+          APP_SHA="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
+          echo "app_sha=$APP_SHA" >> "$GITHUB_OUTPUT"
+          echo "$APP_SHA" > "$RUNNER_TEMP/$APP.sha"
+
+      - name: Save scanned image
+        env:
+          IMAGE: ${{ matrix.image }}
+          APP: ${{ matrix.app }}
+        run: docker save "$IMAGE:scan" --output "$RUNNER_TEMP/$APP.tar"
+
+      - name: Preserve scanned image and source revision
+        uses: actions/upload-artifact@v4
+        with:
+          name: scanned-image-${{ matrix.app }}
+          path: |
+            ${{ runner.temp }}/${{ matrix.app }}.sha
+            ${{ runner.temp }}/${{ matrix.app }}.tar
+          retention-days: 1
+
+  publish:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: cicd-visualizer
+            image: cicd-visualizer
+            source_dir: apps/cicd-visualizer
+          - app: copilot
+            image: ai-knowledge-copilot
+            source_dir: apps/copilot
+    steps:
+      - name: Download scanned image artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: scanned-image-${{ matrix.app }}
+          path: scanned-image
+
+      - name: Set source revision
+        id: source
+        env:
+          APP: ${{ matrix.app }}
+        run: echo "app_sha=$(cat scanned-image/$APP.sha)" >> "$GITHUB_OUTPUT"
+
+      - name: Load the scanned image
+        env:
+          APP: ${{ matrix.app }}
+        run: docker load --input "scanned-image/$APP.tar"
+
+      - name: Check Azure repository variables
+        env:
+          ACR_NAME: ${{ vars.ACR_NAME }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        run: test -n "$ACR_NAME" && test -n "$AZURE_CLIENT_ID" && test -n "$AZURE_TENANT_ID" && test -n "$AZURE_SUBSCRIPTION_ID"
+
+      - name: Sign in to Azure with OIDC
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign in to ACR
+        env:
+          ACR_NAME: ${{ vars.ACR_NAME }}
+        run: az acr login --name "$ACR_NAME"
+
+      - name: Push the scanned image
+        id: push
+        env:
+          APP_IMAGE: ${{ matrix.image }}
+          APP_SHA: ${{ steps.source.outputs.app_sha }}
+          ACR_NAME: ${{ vars.ACR_NAME }}
+        run: |
+          IMAGE_URI="$ACR_NAME.azurecr.io/$APP_IMAGE"
+          docker tag "$APP_IMAGE:scan" "$IMAGE_URI:$APP_SHA"
+          docker push "$IMAGE_URI:$APP_SHA"
+          DIGEST="$(az acr repository show --name "$ACR_NAME" --image "$APP_IMAGE:$APP_SHA" --query digest --output tsv)"
+          echo "image_digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v4.1.3
+
+      - name: Sign image by digest
+        env:
+          APP_IMAGE: ${{ matrix.image }}
+          ACR_NAME: ${{ vars.ACR_NAME }}
+          DIGEST: ${{ steps.push.outputs.image_digest }}
+        run: cosign sign --yes "$ACR_NAME.azurecr.io/$APP_IMAGE@$DIGEST"
+
+      - name: Save image tag for chart update
+        env:
+          APP: ${{ matrix.app }}
+          APP_SHA: ${{ steps.source.outputs.app_sha }}
+        run: echo "$APP_SHA" > "$RUNNER_TEMP/$APP.sha"
+
+      - name: Preserve image tag
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-tag-${{ matrix.app }}
+          path: ${{ runner.temp }}/${{ matrix.app }}.sha
+          retention-days: 1
+
+  update-chart-tags:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out platform repository
+        uses: actions/checkout@v4
+
+      - name: Download image tags
+        uses: actions/download-artifact@v4
+        with:
+          pattern: image-tag-*
+          merge-multiple: true
+          path: image-tags
+
+      - name: Read image tags
+        id: image_tags
+        run: |
+          echo "cicd_visualizer=$(cat image-tags/cicd-visualizer.sha)" >> "$GITHUB_OUTPUT"
+          echo "copilot=$(cat image-tags/copilot.sha)" >> "$GITHUB_OUTPUT"
+
+      - name: Update visualizer image values
+        uses: mikefarah/yq@v4.54.3
+        env:
+          IMAGE_TAG: ${{ steps.image_tags.outputs.cicd_visualizer }}
+          IMAGE_REPOSITORY: ${{ vars.ACR_NAME }}.azurecr.io/cicd-visualizer
+        with:
+          cmd: yq -i '.image.repository = strenv(IMAGE_REPOSITORY) | .image.tag = strenv(IMAGE_TAG)' charts/cicd-visualizer/values.yaml
+
+      - name: Update Copilot image values
+        uses: mikefarah/yq@v4.54.3
+        env:
+          IMAGE_TAG: ${{ steps.image_tags.outputs.copilot }}
+          IMAGE_REPOSITORY: ${{ vars.ACR_NAME }}.azurecr.io/ai-knowledge-copilot
+        with:
+          cmd: yq -i '.image.repository = strenv(IMAGE_REPOSITORY) | .image.tag = strenv(IMAGE_TAG)' charts/copilot/values.yaml
+
+      - name: Open chart update pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: automation/image-tags-${{ github.run_id }}
+          delete-branch: true
+          title: 'chore: update application image tags'
+          commit-message: 'chore: update application image tags'
+          body: Update chart image tags to the scanned and signed application source commits.
+          add-paths: |
+            charts/cicd-visualizer/values.yaml
+            charts/copilot/values.yaml

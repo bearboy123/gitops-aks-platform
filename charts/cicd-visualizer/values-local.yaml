@@ -1,0 +1,34 @@
+replicaCount: 1
+
+podDisruptionBudget:
+  enabled: false
+
+image:
+  repository: cicd-visualizer
+  tag: local
+  pullPolicy: IfNotPresent
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: cicd.localtest.me
+      paths:
+        - path: /
+          pathType: Prefix
+
+secrets:
+  create: true
+  data:
+    databaseUrl: postgresql://app:local-app-password@local-cicd-visualizer-postgresql.local-cicd-visualizer.svc.cluster.local:5432/app
+    githubToken: ""
+    postgresPassword: local-postgres-password
+    password: local-app-password
+
+postgresql:
+  auth:
+    password: local-app-password
+    postgresPassword: local-postgres-password
+  primary:
+    persistence:
+      enabled: false

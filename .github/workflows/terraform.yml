@@ -1,0 +1,45 @@
+name: Terraform
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.7.5
+          terraform_wrapper: false
+
+      - name: Set up TFLint
+        uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: v0.50.3
+
+      - name: Check formatting
+        working-directory: infra
+        run: terraform fmt -check -recursive
+
+      - name: Initialize without a backend
+        working-directory: infra
+        run: terraform init -backend=false -input=false
+
+      - name: Validate configuration
+        working-directory: infra
+        run: terraform validate -no-color
+
+      - name: Initialize TFLint plugins
+        working-directory: infra
+        run: tflint --init
+
+      - name: Run TFLint
+        working-directory: infra
+        run: tflint --format compact

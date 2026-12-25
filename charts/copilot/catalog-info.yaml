@@ -1,0 +1,17 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: copilot
+  description: AI knowledge copilot (FastAPI and React) deployed by the copilot chart
+  annotations:
+    github.com/project-slug: bearboy123/ai-knowledge-copilot
+    backstage.io/kubernetes-label-selector: app.kubernetes.io/name=copilot
+  tags:
+    - fastapi
+    - react
+    - kubernetes
+spec:
+  type: service
+  lifecycle: experimental
+  owner: group:default/platform-team
+  system: gitops-aks-platform

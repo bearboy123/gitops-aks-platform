@@ -1,0 +1,126 @@
+replicaCount: 2
+
+image:
+  repository: ai-knowledge-copilot
+  tag: local
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 8080
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: copilot.localtest.me
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 1
+    memory: 1Gi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  runAsNonRoot: true
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+networkPolicy:
+  enabled: true
+  ingressNamespace: ingress-nginx
+  monitoringNamespace: monitoring
+  dnsNamespace: kube-system
+
+app:
+  llmProvider: fake
+  embeddingsProvider: fake
+  vectorStore: local
+  localIndexPath: data/index.json
+  webDist: web/dist
+  topK: 4
+  minRelevance: 0.2
+  embeddingDimensions: 1536
+  llmMaxTokens: 500
+
+secrets:
+  create: false
+  existingName: copilot-secrets
+  apiKeyConfigured: false
+  keyVault:
+    enabled: false
+    vaultName: ""
+    tenantId: ""
+    clientId: ""
+    objects:
+      azureOpenAIEndpoint: azure-openai-endpoint
+      azureOpenAIKey: azure-openai-key
+      azureOpenAIChatDeployment: azure-openai-chat-deployment
+      azureOpenAIEmbeddingsDeployment: azure-openai-embeddings-deployment
+      azureOpenAIApiVersion: azure-openai-api-version
+      azureSearchEndpoint: azure-search-endpoint
+      azureSearchKey: azure-search-key
+      azureSearchIndex: azure-search-index
+      contentSafetyEndpoint: content-safety-endpoint
+      contentSafetyKey: content-safety-key
+      apiKey: api-key
+  keys:
+    azureOpenAIEndpoint: AZURE_OPENAI_ENDPOINT
+    azureOpenAIKey: AZURE_OPENAI_KEY
+    azureOpenAIChatDeployment: AZURE_OPENAI_CHAT_DEPLOYMENT
+    azureOpenAIEmbeddingsDeployment: AZURE_OPENAI_EMBEDDINGS_DEPLOYMENT
+    azureOpenAIApiVersion: AZURE_OPENAI_API_VERSION
+    azureSearchEndpoint: AZURE_SEARCH_ENDPOINT
+    azureSearchKey: AZURE_SEARCH_KEY
+    azureSearchIndex: AZURE_SEARCH_INDEX
+    contentSafetyEndpoint: CONTENT_SAFETY_ENDPOINT
+    contentSafetyKey: CONTENT_SAFETY_KEY
+    apiKey: API_KEY
+  data:
+    azureOpenAIEndpoint: ""
+    azureOpenAIKey: ""
+    azureOpenAIChatDeployment: ""
+    azureOpenAIEmbeddingsDeployment: ""
+    azureOpenAIApiVersion: "2024-06-01"
+    azureSearchEndpoint: ""
+    azureSearchKey: ""
+    azureSearchIndex: docs
+    contentSafetyEndpoint: ""
+    contentSafetyKey: ""
+    apiKey: ""
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+keda:
+  enabled: false
+  minReplicaCount: 1
+  maxReplicaCount: 5
+  threshold: "5"
+  prometheus:
+    serverAddress: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+    metricName: copilot_http_requests_per_second
+    query: 'sum(rate(http_requests_total{app="copilot"}[1m]))'

@@ -1,0 +1,16 @@
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: gitops-aks-platform
+  description: Terraform, AKS, Argo CD and Helm delivery for the workloads
+spec:
+  owner: group:default/platform-team
+---
+apiVersion: backstage.io/v1alpha1
+kind: Location
+metadata:
+  name: gitops-aks-platform-components
+spec:
+  targets:
+    - ./charts/cicd-visualizer/catalog-info.yaml
+    - ./charts/copilot/catalog-info.yaml

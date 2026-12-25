@@ -1,0 +1,47 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: workloads
+  namespace: argocd
+spec:
+  generators:
+    - matrix:
+        generators:
+          - clusters:
+              selector:
+                matchLabels:
+                  gitops-aks-platform: "true"
+                matchExpressions:
+                  - key: environment
+                    operator: In
+                    values:
+                      - dev
+                      - prod
+          - list:
+              elements:
+                - chart: cicd-visualizer
+                  chartPath: charts/cicd-visualizer
+                - chart: copilot
+                  chartPath: charts/copilot
+  template:
+    metadata:
+      name: '{{metadata.labels.environment}}-{{chart}}'
+      namespace: argocd
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/bearboy123/gitops-aks-platform.git
+        targetRevision: main
+        path: '{{chartPath}}'
+        helm:
+          valueFiles:
+            - values.yaml
+      destination:
+        server: '{{server}}'
+        namespace: '{{metadata.labels.environment}}-{{chart}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

@@ -1,0 +1,149 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "copilot.fullname" . }}
+  labels:
+    {{- include "copilot.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "copilot.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "copilot.selectorLabels" . | nindent 8 }}
+        {{- if .Values.secrets.keyVault.enabled }}
+        azure.workload.identity/use: "true"
+        {{- end }}
+    spec:
+      {{- if .Values.secrets.keyVault.enabled }}
+      serviceAccountName: {{ include "copilot.fullname" . }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: copilot
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+              protocol: TCP
+          env:
+            - name: LLM_PROVIDER
+              value: {{ .Values.app.llmProvider | quote }}
+            - name: EMBEDDINGS_PROVIDER
+              value: {{ .Values.app.embeddingsProvider | quote }}
+            - name: VECTOR_STORE
+              value: {{ .Values.app.vectorStore | quote }}
+            - name: LOCAL_INDEX_PATH
+              value: {{ .Values.app.localIndexPath | quote }}
+            - name: WEB_DIST
+              value: {{ .Values.app.webDist | quote }}
+            - name: TOP_K
+              value: {{ .Values.app.topK | quote }}
+            - name: MIN_RELEVANCE
+              value: {{ .Values.app.minRelevance | quote }}
+            - name: EMBEDDING_DIMENSIONS
+              value: {{ .Values.app.embeddingDimensions | quote }}
+            - name: LLM_MAX_TOKENS
+              value: {{ .Values.app.llmMaxTokens | quote }}
+            - name: AZURE_OPENAI_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingName }}
+                  key: {{ .Values.secrets.keys.azureOpenAIEndpoint }}
+            - name: AZURE_OPENAI_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingName }}
+                  key: {{ .Values.secrets.keys.azureOpenAIKey }}
+            - name: AZURE_OPENAI_CHAT_DEPLOYMENT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingName }}
+                  key: {{ .Values.secrets.keys.azureOpenAIChatDeployment }}
+            - name: AZURE_OPENAI_EMBEDDINGS_DEPLOYMENT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingName }}
+                  key: {{ .Values.secrets.keys.azureOpenAIEmbeddingsDeployment }}
+            - name: AZURE_OPENAI_API_VERSION
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingName }}
+                  key: {{ .Values.secrets.keys.azureOpenAIApiVersion }}
+            - name: AZURE_SEARCH_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingName }}
+                  key: {{ .Values.secrets.keys.azureSearchEndpoint }}
+            - name: AZURE_SEARCH_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingName }}
+                  key: {{ .Values.secrets.keys.azureSearchKey }}
+            - name: AZURE_SEARCH_INDEX
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingName }}
+                  key: {{ .Values.secrets.keys.azureSearchIndex }}
+            - name: CONTENT_SAFETY_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingName }}
+                  key: {{ .Values.secrets.keys.contentSafetyEndpoint }}
+            - name: CONTENT_SAFETY_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingName }}
+                  key: {{ .Values.secrets.keys.contentSafetyKey }}
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingName }}
+                  key: {{ .Values.secrets.keys.apiKey }}
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: local-index
+              mountPath: /app/data
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.secrets.keyVault.enabled }}
+            - name: key-vault-secrets
+              mountPath: /mnt/secrets-store
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: local-index
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.secrets.keyVault.enabled }}
+        - name: key-vault-secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: {{ include "copilot.fullname" . }}-secrets
+        {{- end }}
